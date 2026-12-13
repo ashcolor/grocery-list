@@ -24,6 +24,7 @@ import OperatorInfo from "./routes/OperatorInfo";
 import Memo from "./routes/Memo";
 import NotFound from "./routes/NotFound";
 import { usePageMeta, isHeaderHeadingPage } from "./hooks/usePageMeta";
+import { setDockInputSlot, toggleDockAdd, useDockAddIsOpen } from "./hooks/useDockAddButton";
 import { UNSET_FILTER } from "./constants";
 
 /** 選択中のタブをもう一度タップすると、その項目（店・保管場所）を編集できるタブ */
@@ -164,6 +165,37 @@ function PageSwipeArea({
     <SwipeTabArea count={stops.length} index={index} onChange={handleChange}>
       {children}
     </SwipeTabArea>
+  );
+}
+
+/**
+ * Dock のすぐ上に置く、アイテム名の入力欄とその開閉ボタン。
+ * 閉じているときはボタンだけをリストに重ねて浮かせ、開いたら入力欄と並べた帯にする。
+ * メモ画面では、買い物に移ってから入力欄を開く
+ */
+function DockAddBar({ onOutsideList }: { onOutsideList?: () => void }) {
+  const isOpen = useDockAddIsOpen();
+  return (
+    <div className={`shrink-0 ${isOpen ? "bg-base-100 border-t border-base-300" : ""}`}>
+      <div className={`relative mx-auto flex max-w-lg items-end gap-2 px-4 ${isOpen ? "py-2" : ""}`}>
+        {/* 入力欄はリスト画面からポータルで入れる（useDockInputSlot） */}
+        <div ref={setDockInputSlot} className="min-w-0 flex-1" />
+        <button
+          // 開いても閉じても同じ位置（右端、Dock の 0.5rem 上）に来るようにする
+          className={`btn btn-square z-10 ${isOpen ? "" : "btn-primary absolute right-4 bottom-2"}`}
+          aria-label={isOpen ? "入力欄を閉じる" : "入力欄を開く"}
+          aria-expanded={isOpen}
+          // リストの中の入力欄（カテゴリの＋）からフォーカスを奪わない。blur で先に追加・確定されないようにする
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={() => {
+            onOutsideList?.();
+            toggleDockAdd();
+          }}
+        >
+          <Icon icon="mdi:plus" className={`size-6 transition-transform duration-200 ${isOpen ? "rotate-45" : ""}`} />
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -421,6 +453,8 @@ export default function App() {
           mainContent
         )}
       </PageSwipeArea>
+      {/* マスター画面などは自前の追加ボタンを右下に出すので、リストとメモの画面だけに出す */}
+      {(isListPage || isMemoPage) && <DockAddBar onOutsideList={isListPage ? undefined : () => navigate("/")} />}
       {/* 固定配置にせず縦並びの一番下に置き、main がちょうど Dock の上で終わるようにする */}
       <div className="dock static! shrink-0">
         <button

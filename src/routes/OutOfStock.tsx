@@ -1,6 +1,6 @@
-import { Icon } from "@iconify/react";
 import { useGrocery } from "../context/GroceryContext";
 import { useEditingNewItem } from "../hooks/useEditingNewItem";
+import { useDockAddHandler } from "../hooks/useDockAddButton";
 import { UNSET_FILTER } from "../constants";
 import { matchesPlaceFilter, placeLabel } from "../utils/placeFilter";
 import GroceryList from "../components/GroceryList";
@@ -26,7 +26,8 @@ export default function OutOfStock({ storageLocationFilter }: { storageLocationF
   const tabStorageLocation =
     storageLocationFilter && storageLocationFilter !== UNSET_FILTER ? storageLocationFilter : undefined;
 
-  const { editingNewCategory, handleAdd, handleEditComplete, handleEditCancel } = useEditingNewItem({
+  const { editingNewCategory, editingAtDock, handleAdd, openAtDock, handleEditComplete, handleEditCancel } =
+    useEditingNewItem({
     addItem: addOutOfStockItem,
     extraAddArgs: [undefined, tabStorageLocation],
     currentItems: outOfStockItems,
@@ -47,6 +48,9 @@ export default function OutOfStock({ storageLocationFilter }: { storageLocationF
     },
   });
 
+  // Dock の上のボタンで、カテゴリ未指定の入力欄を開閉する
+  useDockAddHandler({ isOpen: editingAtDock, open: openAtDock, close: handleEditCancel });
+
   return (
     <>
       {/* タブを切り替えたら作り直して、一番下までスクロールさせる */}
@@ -55,6 +59,7 @@ export default function OutOfStock({ storageLocationFilter }: { storageLocationF
         items={filteredItems}
         mode="outOfStock"
         editingNewCategory={editingNewCategory}
+        editingAtDock={editingAtDock}
         onItemClick={moveToShopping}
         onItemRemove={removeOutOfStockItem}
         onAddToCategory={(cat) => handleAdd(cat)}
@@ -62,12 +67,6 @@ export default function OutOfStock({ storageLocationFilter }: { storageLocationF
         onEditNewCancel={handleEditCancel}
         suggestItems={shoppingItems}
       />
-
-      <div className="fab">
-        <button className="btn btn-lg btn-circle btn-primary" onClick={() => handleAdd()}>
-          <Icon icon="mdi:plus" className="size-7" />
-        </button>
-      </div>
     </>
   );
 }

@@ -1,10 +1,12 @@
 import { useState, useCallback, useRef, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "@iconify/react";
 import type { GroceryItem, NamedItem } from "../types";
 import { useGrocery } from "../context/GroceryContext";
 import { ItemEditSheet } from "./ItemEditSheet";
 import { LocationCard } from "./LocationCard";
 import type { AddError } from "../hooks/useEditingNewItem";
+import { useDockInputSlot } from "../hooks/useDockAddButton";
 import {
   SortableContext,
   useSortable,
@@ -16,6 +18,8 @@ interface GroceryListProps {
   items: GroceryItem[];
   mode: "shopping" | "outOfStock";
   editingNewCategory: string | null;
+  /** 新しいアイテムの入力欄を、リストの中ではなく Dock の上に出すか */
+  editingAtDock?: boolean;
   onItemClick: (id: number, options?: { silent?: boolean }) => void;
   onItemRemove: (id: number) => void;
   onAddToCategory: (category: string) => void;
@@ -59,11 +63,18 @@ function InlineInput({
   onConfirm,
   onCancel,
   suggestItems = [],
+  atDock = false,
 }: {
   onConfirm: (name: string) => AddError | null;
   onCancel: () => void;
   suggestItems?: GroceryItem[];
+  /**
+   * Dock の上に出すか。そのときはエラーと候補を入力欄の上に出し、
+   * 追加しても外をタップしても閉じずに、次のアイテムを続けて入力できるようにする（閉じるのは Dock の上のボタン）
+   */
+  atDock?: boolean;
 }) {
+  const { categories } = useGrocery();
   const ref = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState("");
   const [error, setError] = useState<AddError | null>(null);
@@ -71,13 +82,15 @@ function InlineInput({
 
   useEffect(() => {
     ref.current?.focus({ preventScroll: true });
+    // Dock の上なら、最初から見える位置にある
+    if (atDock) return;
     // 画面下の Dock に隠れないよう、入力欄を画面の中央に持ってくる。
     // スマホではキーボードが出て表示領域が縮むので、出きったあとにもう一度合わせる
     const center = () => ref.current?.scrollIntoView({ block: "center", behavior: "smooth" });
     center();
     const timer = setTimeout(center, 350);
     return () => clearTimeout(timer);
-  }, []);
+  }, [atDock]);
 
   const normalize = (s: string) =>
     s.toLowerCase().replace(/[\u3041-\u3096]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 0x60));
@@ -85,6 +98,13 @@ function InlineInput({
   const suggestions = trimmed
     ? suggestItems.filter((item) => normalize(item.name).includes(trimmed)).slice(0, 5)
     : [];
+
+  /** Dock の上の入力欄で、追加し終えたあとに次の入力に備える */
+  const clearForNext = () => {
+    setValue("");
+    setError(null);
+    ref.current?.focus();
+  };
 
   const handleConfirm = (name?: string) => {
     const finalName = name ?? value.trim();
@@ -96,17 +116,20 @@ function InlineInput({
         setTimeout(() => ref.current?.focus(), 0);
         return;
       }
-    } else {
+      if (atDock) clearForNext();
+    } else if (!atDock) {
       onCancel();
     }
   };
 
   return (
-    <div className="flex-1 w-full">
+    // Dock の上では下から積むので、入力欄が一番下、エラーと候補がその上に来る
+    <div className={`flex-1 w-full ${atDock ? "flex flex-col-reverse" : ""}`}>
       <input
         ref={ref}
         type="search"
-        className={`input input-sm w-full ${error ? "input-error" : ""}`}
+        // Dock の上では、隣の開閉ボタン（btn-square、標準サイズ）と高さを揃える
+        className={`input w-full ${atDock ? "" : "input-sm"} ${error ? "input-error" : ""}`}
         placeholder="アイテム名..."
         value={value}
         onChange={(e) => {
@@ -122,6 +145,8 @@ function InlineInput({
             skipBlur.current = false;
             return;
           }
+          // Dock の上の入力欄は、外をタップしても入力中の文字ごと残しておく
+          if (atDock) return;
           // エラーを見せたあとにもう一度外をタップしたら、入力をやめる
           if (error) {
             onCancel();
@@ -131,7 +156,7 @@ function InlineInput({
         }}
       />
       {error && (
-        <div className="mt-2 flex items-center gap-2">
+        <div className={`${atDock ? "mb-2" : "mt-2"} flex items-center gap-2`}>
           <p className="text-error text-xs flex-1">{error.message}</p>
           {error.action && (
             <button
@@ -145,6 +170,7 @@ function InlineInput({
               onClick={() => {
                 skipBlur.current = false;
                 error.action!.run();
+                if (atDock) clearForNext();
               }}
             >
               {error.action.label}
@@ -153,19 +179,23 @@ function InlineInput({
         </div>
       )}
       {suggestions.length > 0 && (
-        <ul className="mt-1 rounded-box bg-base-100 text-base border border-base-300">
+        <ul className={`${atDock ? "mb-1" : "mt-1"} rounded-box bg-base-100 text-base border border-base-300`}>
           {suggestions.map((item) => (
             <li key={item.id}>
               <button
                 type="button"
-                className="w-full text-left px-4 py-3 hover:bg-base-300 active:bg-base-300 rounded-box"
+                className="flex w-full items-center gap-3 text-left px-4 py-3 hover:bg-base-300 active:bg-base-300 rounded-box"
                 onPointerDown={(e) => {
                   e.preventDefault();
                   skipBlur.current = true;
                 }}
                 onClick={() => handleConfirm(item.name)}
               >
-                {item.name}
+                {/* リストの行と同じく、カテゴリの絵文字を名前の左に出す（未設定・削除済みのカテゴリは「その他」） */}
+                <span className="w-5 shrink-0 text-center">
+                  {categories.find((c) => c.name === item.category)?.emoji ?? UNSET_EMOJI}
+                </span>
+                <span className="truncate">{item.name}</span>
               </button>
             </li>
           ))}
@@ -323,6 +353,7 @@ export default function GroceryList({
   items,
   mode,
   editingNewCategory,
+  editingAtDock = false,
   onItemClick,
   onItemRemove,
   onAddToCategory,
@@ -343,6 +374,9 @@ export default function GroceryList({
     outOfStockItems,
   } = useGrocery();
   const [editingItem, setEditingItem] = useState<GroceryItem | null>(null);
+  const dockInputSlot = useDockInputSlot();
+  // リストの中に入力欄を出すカテゴリ（Dock の上に出すときはなし）
+  const inlineCategory = editingAtDock ? null : editingNewCategory;
   // お店で次々チェックできるよう、アイテムごとに処理中を管理する
   const [dismissingIds, setDismissingIds] = useState<ReadonlySet<number>>(new Set());
   const [checkedIds, setCheckedIds] = useState<ReadonlySet<number>>(new Set());
@@ -413,7 +447,7 @@ export default function GroceryList({
 
   const itemList = (category: string, catItems: GroceryItem[]) => (
     <SortableContext items={[...catItems].reverse().map(i => i.id)} strategy={verticalListSortingStrategy}>
-      {editingNewCategory === category && inlineInput}
+      {inlineCategory === category && inlineInput}
       {[...catItems].reverse().map((item) => (
         <SortableGroceryItem
           key={item.id}
@@ -431,11 +465,11 @@ export default function GroceryList({
   return (
     <>
       <SortableContext items={catSortableIds} strategy={verticalListSortingStrategy}>
-        {/* 下の余白は、追加ボタン（3rem）と、その上下に Dock との隙間と同じ 1rem ずつ */}
-        <div className="swipe-target flex flex-col justify-end min-h-full gap-4 pt-[60vh] pb-20">
+        {/* 下の余白は、Dock の上の追加ボタン（2.5rem）と Dock との隙間（0.5rem）に、1rem を足した分 */}
+        <div className="swipe-target flex flex-col justify-end min-h-full gap-4 pt-[60vh] pb-16">
           {/* 画像の読み込みで高さが変わるので、開いたときに一番下へ合わせ直す */}
           {headerImage && <LocationCard image={headerImage} onLoad={scrollToBottom} />}
-          {(unsetGroup || editingNewCategory === UNSET_CATEGORY) && (
+          {(unsetGroup || inlineCategory === UNSET_CATEGORY) && (
             <ul className="list bg-base-100 rounded-box border border-base-300">
               <li className="pl-4 pr-0 py-1.5 select-none border-b border-base-300 bg-base-200">
                 <div className="flex items-center justify-between w-full">
@@ -473,6 +507,13 @@ export default function GroceryList({
         </div>
       </SortableContext>
       <div ref={bottomRef} />
+
+      {editingAtDock &&
+        dockInputSlot &&
+        createPortal(
+          <InlineInput onConfirm={onEditNewComplete} onCancel={onEditNewCancel} suggestItems={suggestItems} atDock />,
+          dockInputSlot,
+        )}
 
       {editingItem && (
         <ItemEditSheet

@@ -45,14 +45,33 @@ export function useEditingNewItem({
 }: UseEditingNewItemOptions) {
   const { categories } = useGrocery();
   const [editingNewCategory, setEditingNewCategory] = useState<string | null>(null);
+  /**
+   * Dock の上の入力欄を開いているか。こちらはカテゴリ未指定で、閉じるボタンを押すまで開いたままにし、
+   * 続けて何個でも追加できるようにする
+   */
+  const [atDock, setAtDock] = useState(false);
 
+  /** カテゴリの＋から、リストの中に入力欄を開く */
   const handleAdd = useCallback(
-    (category?: string) => {
-      if (editingNewCategory !== null) return;
-      setEditingNewCategory(category ?? "");
+    (category: string) => {
+      // リストの中で入力中なら何もしない。Dock の上の入力欄が開いていれば、そちらを閉じてリストの中に移る
+      if (editingNewCategory !== null && !atDock) return;
+      setAtDock(false);
+      setEditingNewCategory(category);
     },
-    [editingNewCategory],
+    [editingNewCategory, atDock],
   );
+
+  /** Dock の上の入力欄を開く。リストの中で入力中なら、そちらはやめる */
+  const openAtDock = useCallback(() => {
+    setAtDock(true);
+    setEditingNewCategory("");
+  }, []);
+
+  /** 追加し終えたとき。Dock の上の入力欄は開いたままにする */
+  const finish = useCallback(() => {
+    if (!atDock) setEditingNewCategory(null);
+  }, [atDock]);
 
   const handleEditComplete = useCallback(
     (name: string): AddError | null => {
@@ -67,7 +86,7 @@ export function useEditingNewItem({
               label: moveToCurrentTabLabel,
               run: () => {
                 moveToCurrentTab(duplicate);
-                setEditingNewCategory(null);
+                finish();
               },
             },
           };
@@ -81,14 +100,14 @@ export function useEditingNewItem({
         const existing = otherItems.find((item) => item.name.toLowerCase() === name.toLowerCase());
         if (existing) {
           moveFromOther(existing.id);
-          setEditingNewCategory(null);
+          finish();
           return null;
         }
       }
-      // カテゴリ未指定（その他／右下の＋）のときだけ、名前から自動設定する
+      // カテゴリ未指定（その他／Dock の上の入力欄）のときだけ、名前から自動設定する
       const category = editingNewCategory || guessCategory(name, categories);
       addItem(name, category, ...extraAddArgs);
-      setEditingNewCategory(null);
+      finish();
       return null;
     },
     [
@@ -104,6 +123,7 @@ export function useEditingNewItem({
       describeTab,
       moveToCurrentTab,
       moveToCurrentTabLabel,
+      finish,
     ],
   );
 
@@ -111,5 +131,7 @@ export function useEditingNewItem({
     setEditingNewCategory(null);
   }, []);
 
-  return { editingNewCategory, handleAdd, handleEditComplete, handleEditCancel };
+  const editingAtDock = editingNewCategory !== null && atDock;
+
+  return { editingNewCategory, editingAtDock, handleAdd, openAtDock, handleEditComplete, handleEditCancel };
 }

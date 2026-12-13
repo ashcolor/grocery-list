@@ -19,7 +19,8 @@ export default function Memo() {
 
   return (
     // swipe-target: 左右スワイプで画面を切り替えるとき、指に付いて動く対象（SwipeTabArea 参照）
-    <div className="swipe-target flex flex-col h-full gap-2 pt-1 pb-4">
+    // 下の余白は、Dock の上の追加ボタン（2.5rem + 隙間 0.5rem）にメモが隠れないようにする分
+    <div className="swipe-target flex flex-col h-full gap-2 pt-1 pb-14">
       {images.length > 0 && (
         <div className="flex gap-2 overflow-x-auto py-1" data-no-swipe>
           {images.map((img) => (
